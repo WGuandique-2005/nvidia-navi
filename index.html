@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Mi asistente</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0b0c;--s:#18181a;--line:#2a2a2e;--t:#f4f4f5;--mu:#a1a1aa;--g:#76b900;color-scheme:dark}
+:root[data-theme=light]{--bg:#fff;--s:#f5f6f4;--line:#e3e5df;--t:#151515;--mu:#5c5f58;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--t);font:16px/1.6 Barlow,Arial,sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;border-radius:10px;padding:6px 10px;color:var(--mu)}
+button:hover{background:var(--s);color:var(--t)}
+:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.wrap{width:100%;max-width:760px;margin:0 auto;padding:0 16px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:12px;padding-bottom:12px}
+.seg{display:flex;background:var(--s);border-radius:12px;padding:3px;margin-right:auto}
+.seg button[aria-pressed=true]{background:var(--g);color:#000;font-weight:600}
+header .ico{font-size:14px}
+main{flex:1;overflow-y:auto}
+#chat{display:flex;flex-direction:column;gap:22px;padding-top:16px;padding-bottom:24px}
+.empty{text-align:center;margin-top:14vh}
+.empty h2{font-size:30px;font-weight:600;line-height:1.2;margin:0 0 8px}
+.empty p{color:var(--mu);margin:0 0 20px}
+.empty button{border:1px solid var(--line);margin:4px;padding:8px 14px}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere}
+.user{align-self:flex-end;max-width:85%;background:var(--s);padding:10px 16px;border-radius:18px 18px 4px 18px}
+.bot{display:flex;gap:12px}
+.bot::before{content:"";flex:none;width:10px;height:10px;margin-top:8px;background:var(--g);border-radius:2px}
+.bot>div{min-width:0}
+.copy{display:block;font-size:14px;margin:6px 0 0 -10px}
+.dots{color:var(--mu);animation:p 1.2s infinite alternate}
+@keyframes p{to{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dots{animation:none}}
+footer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+form{background:var(--s);border:1px solid var(--line);border-radius:20px;padding:8px}
+form:focus-within{border-color:var(--g)}
+textarea{width:100%;background:none;border:0;outline:0;resize:none;padding:6px 10px}
+#guide{border-bottom:1px solid var(--line);border-radius:0;margin-bottom:6px;font-size:15px}
+.row{display:flex;align-items:flex-end;gap:8px}
+#text{max-height:180px;field-sizing:content;min-height:40px}
+#send{background:var(--g);color:#000;width:40px;height:40px;flex:none;border-radius:12px;font-size:20px;padding:0}
+#send:disabled{opacity:.4;cursor:wait}
+small{display:block;text-align:center;color:var(--mu);font-size:12px;margin-top:6px}
+dialog{background:var(--bg);color:var(--t);border:1px solid var(--line);border-radius:16px;width:min(400px,92vw);padding:20px}
+dialog::backdrop{background:#0009}
+dialog label{display:block;margin-bottom:12px}
+dialog input{width:100%;background:var(--s);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+dialog .ok{background:var(--g);color:#000;font-weight:600}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="seg" role="group" aria-label="Modo">
+    <button id="mNormal">Modo Normal</button>
+    <button id="mWrite">Modo Escritura</button>
+  </div>
+  <button class="ico" id="clear">Nuevo chat</button>
+  <button class="ico" id="theme">Tema</button>
+  <button class="ico" id="open">Ajustes</button>
+</header>
+<main><div id="chat" class="wrap" aria-live="polite"></div></main>
+<footer class="wrap">
+  <form id="form">
+    <textarea id="guide" rows="2" aria-label="Guía de escritura" placeholder="Tu guía (opcional): tono, largo, para quién es"></textarea>
+    <div class="row">
+      <textarea id="text" rows="1" aria-label="Mensaje"></textarea>
+      <button id="send" aria-label="Enviar">↑</button>
+    </div>
+  </form>
+  <small id="hint"></small>
+</footer>
+<dialog id="cfg">
+  <form method="dialog" style="background:none;border:0;padding:0">
+    <label>URL del Worker<input id="url" type="url" placeholder="https://tu-worker.workers.dev"></label>
+    <label>Contraseña<input id="pass" type="password"></label>
+    <button class="ok">Listo</button>
+  </form>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const load = k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const history = { normal: [], escritura: [] };
+const UI = {
+  normal: { title: "¿En qué te ayudo?", sub: "Pregunta algo general o específico", ph: "Escribe tu pregunta", hint: "Enter envía, Shift + Enter salta de línea",
+    ideas: ["Explícame qué es una VLAN", "Ayúdame a calcular una subred", "Dame un plan de estudio para redes"] },
+  escritura: { title: "Cuéntame tu idea", sub: "La convierto en párrafos más largos, sin puntos", ph: "Pega tu texto o idea", hint: "Lee el texto antes de enviarlo",
+    ideas: ["Quiero decirle que la extraño", "Quiero agradecerle por apoyarme"] }
+};
+let mode = "normal", busy = false;
+
+["url", "pass", "guide"].forEach(id => {
+  $(id).value = load(id);
+  $(id).oninput = () => save(id, $(id).value);
+});
+document.documentElement.dataset.theme = load("theme") || "dark";
+$("theme").onclick = () => {
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  save("theme", t);
+};
+$("open").onclick = () => $("cfg").showModal();
+
+function noPeriods(s) {
+  return s
+    .replace(/(?<!\.)\.[ \t]+(Y|Pero|Porque|Cuando|Que|Es|Eres|Me|Te|Cada|Aunque|Por|Desde|Si|No|Tu|Tus|A|En|Con)(?=\s)/g, (m, w) => ", " + w.toLowerCase())
+    .replace(/(?<!\.)\.(?=[ \t]+\S)/g, ",")
+    .replace(/(?<!\.)\.(?=\s|$|["”»)])/g, "");
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function render(error) {
+  const u = UI[mode], list = history[mode], chat = $("chat");
+  chat.textContent = "";
+  if (!list.length) {
+    const box = el("div", "empty");
+    box.append(el("h2", "", u.title), el("p", "", u.sub));
+    u.ideas.forEach(i => {
+      const b = el("button", "", i);
+      b.onclick = () => { $("text").value = i; $("text").focus(); };
+      box.append(b);
+    });
+    chat.append(box);
+  }
+  list.forEach(m => {
+    if (m.role === "user") return chat.append(el("div", "msg user", m.content));
+    const row = el("div", "bot"), body = el("div"), copy = el("button", "copy", "Copiar");
+    copy.onclick = () => navigator.clipboard.writeText(m.content).then(() => copy.textContent = "Copiado", () => copy.textContent = "No se pudo copiar");
+    body.append(el("div", "msg", m.content), copy);
+    row.append(body);
+    chat.append(row);
+  });
+  if (busy === mode) chat.append(el("div", "bot dots", "Escribiendo…"));
+  if (error) chat.append(el("div", "bot msg", error));
+  $("mNormal").setAttribute("aria-pressed", mode === "normal");
+  $("mWrite").setAttribute("aria-pressed", mode === "escritura");
+  $("guide").hidden = mode !== "escritura";
+  $("text").placeholder = u.ph;
+  $("hint").textContent = u.hint;
+  $("send").disabled = !!busy;
+  $("clear").disabled = !!busy;
+  chat.parentElement.scrollTop = list.length ? chat.parentElement.scrollHeight : 0;
+}
+$("mNormal").onclick = () => { mode = "normal"; render(); };
+$("mWrite").onclick = () => { mode = "escritura"; render(); };
+$("clear").onclick = () => { history[mode] = []; render(); };
+
+$("text").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && mode === "normal" && !e.isComposing) {
+    e.preventDefault();
+    $("form").requestSubmit();
+  }
+};
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const content = $("text").value.trim();
+  if (!content || busy) return;
+  if (!$("url").value) return $("cfg").showModal();
+  const current = mode, list = history[current];
+  let error = "";
+  list.push({ role: "user", content });
+  $("text").value = "";
+  busy = current;
+  render();
+  try {
+    const res = await fetch($("url").value, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Password": encodeURIComponent($("pass").value) },
+      body: JSON.stringify({ mode: current, guide: $("guide").value, messages: list.slice(-9) })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Error " + res.status);
+    list.push({ role: "assistant", content: current === "escritura" ? noPeriods(data.reply) : data.reply });
+  } catch (err) {
+    list.pop();
+    error = "No se pudo responder: " + err.message + ". Revisa los ajustes e intenta de nuevo.";
+    if (!$("text").value) $("text").value = content;
+  }
+  busy = false;
+  render(mode === current ? error : "");
+};
+render();
+</script>
+</body>
+</html>
